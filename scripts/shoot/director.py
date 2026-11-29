@@ -84,6 +84,8 @@ while True:
         if "Traceback" in line or "Error" in line: say("OVERLAY ERR " + line[:200])
         if not line.startswith("STATUS "): continue
         s = json.loads(line[7:])
+        if s["t"] < 5 or s["fps"] > 100:       # an overlay's first line divides by ~0 (head_hz 1e6): not a match
+            continue
         # In a game = tracking OR the compass is being read (lost minimap match isn't the lobby; 2026-11-29 match 1
         # stopped recording mid-game at Buggy's Beach). The lobby has no compass.
         if s["tracked"] >= .3 or s["head_hz"] >= 2:
