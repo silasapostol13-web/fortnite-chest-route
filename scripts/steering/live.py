@@ -3,6 +3,7 @@
 import argparse
 from base64 import b64encode
 import json
+import os
 from math import dist
 from pathlib import Path
 import re
@@ -310,6 +311,7 @@ def next_waypoint(terrain, player, chest, meters=12.0):
 
 
 # Where the game's own HUD sits in a 1920x1080 frame. The same numbers place the HUD's extras.
+WEAK_SCORE, WEAK_AGREE, WEAK_STEP_M = .38, int(os.environ.get("WEAK_AGREE", "3")), 15.0
 NO_CHEST_S, LEFT_SPOT_M = 6.0, 15.0             # at the spot this long / walked this far off it, no +XP CHEST = no chest
 HOLD_HEADING_S, HOLD_POSITION_S = .8, 1.6   # how long a heading / position fix stays good
 MINIMAP = (1638, 36, 248, 240)          # x, y, width, height of the minimap crop
@@ -625,6 +627,7 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
     near_since = last_reached = None
     feed = Feed(capture, paced)
     replanned_until = rerouting_until = nochest_until = float("-inf")
+    weak = []                           # recent weak minimap matches (time, position)
     at_spot = None                      # route.key of the spot he stood at (waiting for +XP CHEST or NO CHEST)
     sequence = -1
     player = yaw = waypoint = route_key = None
@@ -692,6 +695,18 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
                 value, score = locate(frame, atlas, player if arrived - last_pos < 3.0 else None)   # stale prior: free search
                 loc_ms = (monotonic() - tick) * 1000
                 loc_score = score
+                # Weak matches that keep agreeing are real (2026-11-29 live: Lantern Landing / Cursed Cavern matched the
+                # right place at .37-.58 and the arrow hid for minutes): WEAK_AGREE reads in a row >= WEAK_SCORE, each
+                # within WEAK_STEP_M of the one before, count as a fix.
+                if WEAK_SCORE <= score < .70:
+                    weak = [w for w in weak if arrived - w[0] <= .45 * WEAK_AGREE + .2]
+                    if weak and dist(weak[-1][1], value) * params.METERS_PER_PX > WEAK_STEP_M:
+                        weak = []
+                    weak.append((arrived, value))
+                    if len(weak) >= WEAK_AGREE:
+                        score = .70
+                else:
+                    weak = []
                 if score >= .70:
                     player, last_pos, position_updated = value, arrived, True
             # The game's own "+600 XP / CHEST" popup (right of centre, ~2 s) = he really opened a chest: count it and
