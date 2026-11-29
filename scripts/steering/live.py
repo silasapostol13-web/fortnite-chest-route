@@ -312,7 +312,11 @@ def next_waypoint(terrain, player, chest, meters=12.0):
 
 # Where the game's own HUD sits in a 1920x1080 frame. The same numbers place the HUD's extras.
 WEAK_SCORE, WEAK_AGREE, WEAK_STEP_M = .38, int(os.environ.get("WEAK_AGREE", "3")), 15.0
-NO_CHEST_S, LEFT_SPOT_M = 6.0, 15.0             # at the spot this long / walked this far off it, no +XP CHEST = no chest
+# At the spot this long / walked this far off it with no +XP CHEST = no chest. 6 s -> 9 s (2026-11-29 afternoon): match 7
+# (take-013923, rec 181-188 s) called NO CHEST at 6.0 s on a guaranteed RARE chest he was opening; the game's chest
+# popup came 0.7 s later. 19 of 20 real opens that night came within 4.4 s of arriving, so 9 s costs little.
+NO_CHEST_S = float(os.environ.get("NO_CHEST_S", "9"))
+LEFT_SPOT_M = 15.0
 HOLD_HEADING_S, HOLD_POSITION_S = .8, 1.6   # how long a heading / position fix stays good
 MINIMAP = (1638, 36, 248, 240)          # x, y, width, height of the minimap crop
 MINIMAP_PLAYER = (122, 121)             # the player's spot inside that crop

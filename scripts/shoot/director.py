@@ -35,7 +35,9 @@ def restart_overlay():
             if not alive(pid): break
             time.sleep(.5)
     subprocess.run(["pkill", "-f", "out/steering/window-hud"])
-    take = os.path.expanduser(f"~/Brand/library/raw/{datetime.now():%Y-%m-%d}-fortnite-live/take-{datetime.now():%H%M%S}")
+    folder = os.path.expanduser(f"~/Brand/library/raw/{datetime.now():%Y-%m-%d}-{os.environ.get('SHOOT_NAME', 'fortnite-live')}")
+    os.makedirs(folder, exist_ok=True)
+    take = os.path.join(folder, f"take-{datetime.now():%H%M%S}")
     open(os.path.join(STATE, "take"), "w").write(take)
     extra = os.environ.get("OVERLAY_ARGS", "").split()
     proc = subprocess.Popen([f"{REPO}/.venv/bin/python", f"{REPO}/scripts/steering/live.py", "--remote-play", "--hud",
