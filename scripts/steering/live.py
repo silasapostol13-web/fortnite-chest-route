@@ -310,6 +310,7 @@ def next_waypoint(terrain, player, chest, meters=12.0):
 
 
 # Where the game's own HUD sits in a 1920x1080 frame. The same numbers place the HUD's extras.
+NO_CHEST_S, LEFT_SPOT_M = 6.0, 15.0             # at the spot this long / walked this far off it, no +XP CHEST = no chest
 HOLD_HEADING_S, HOLD_POSITION_S = .8, 1.6   # how long a heading / position fix stays good
 MINIMAP = (1638, 36, 248, 240)          # x, y, width, height of the minimap crop
 MINIMAP_PLAYER = (122, 121)             # the player's spot inside that crop
@@ -623,7 +624,8 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
         Thread(target=listen, daemon=True).start()
     near_since = last_reached = None
     feed = Feed(capture, paced)
-    replanned_until = rerouting_until = float("-inf")
+    replanned_until = rerouting_until = nochest_until = float("-inf")
+    at_spot = None                      # route.key of the spot he stood at (waiting for +XP CHEST or NO CHEST)
     sequence = -1
     player = yaw = waypoint = route_key = None
     last_yaw = last_pos = next_head = next_pos = float("-inf")
@@ -716,12 +718,15 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
                     result = "skipped"
                 elif command == "arrived" and result is None:
                     result = "reached"
+                elif command == "nochest" and result is None:
+                    result = "missing"
+                    nochest_until = rerouting_until = media_time + 1.6
             if result is not None:
                 if result in {"found", "reached"} and route.target() is not None:
                     last_reached = route.target()
                 message = route.resolve(result)
                 if message:
-                    route_key = near_since = None
+                    route_key = near_since = at_spot = None
                     print(message, flush=True)
             events = route.update(player if arrived - last_pos < HOLD_POSITION_S else None, position_updated, media_time)
             if events.get("replanned"):
@@ -745,14 +750,27 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
             # Hold the last fix through short misses (was .35 / .85 s: two missed minimap matches = FINDING SIGNAL).
             tracked = tracked and now - last_yaw <= HOLD_HEADING_S and now - last_pos <= HOLD_POSITION_S
             if args.arrive_seconds > 0 and target is not None and player is not None and now - last_pos <= HOLD_POSITION_S:
-                if dist(player, target) * params.METERS_PER_PX <= arrive_radius(target, last_reached, args.arrive_meters):
+                meters = dist(player, target) * params.METERS_PER_PX
+                if meters <= arrive_radius(target, last_reached, args.arrive_meters):
                     near_since = media_time if near_since is None else near_since
                     if media_time - near_since >= args.arrive_seconds:
-                        commands.insert(0, "arrived")
+                        # Standing there isn't opening it (2026-11-29 live: "it keeps saying chest is open too early").
+                        # Only the game's +XP CHEST popup counts as opened; NO CHEST after NO_CHEST_S there, or when he
+                        # walks off (> LEFT_SPOT_M) without one. --arrive-counts restores the old rule.
+                        if args.arrive_counts:
+                            commands.insert(0, "arrived")
+                        else:
+                            at_spot = route.key
+                            if media_time - near_since >= NO_CHEST_S:
+                                commands.insert(0, "nochest")
                 else:
                     near_since = None
+                    if at_spot is not None and at_spot == route.key and meters > LEFT_SPOT_M:
+                        commands.insert(0, "nochest")
             state = hud_snapshot(route, player, yaw, waypoint, path, tracked, atlas.shape[1],
                                  replanned=media_time < replanned_until, rerouting=media_time < rerouting_until)
+            if media_time < nochest_until:
+                state["nochest"] = True
             image = overlay(frame, renderer, {**state, "t": media_time}) if renderer else None
             latency_ms = (monotonic() - arrived) * 1000
             if tracked and not reported_lock:
@@ -882,6 +900,8 @@ def main():
                         help="Live route: plan the most chests reachable in this many seconds")
     parser.add_argument("--chest", type=int, default=19, help="Film route: first active chest number")
     parser.add_argument("--with-buried", action="store_true", help="Route buried X spots too (off since 2026-11-29)")
+    parser.add_argument("--arrive-counts", action="store_true",
+                        help="Old rule: standing at a spot counts it as opened (off since 2026-11-29; +XP CHEST only)")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--hud", action="store_true", help="Draw a nonactivating, click-through HUD on the selected window")
     parser.add_argument("--record", type=Path)

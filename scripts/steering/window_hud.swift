@@ -35,6 +35,7 @@ struct Snapshot: Decodable {
     let ahead: Soft<[[Double]]>?   // old snapshots send this; not drawn any more
     let replanned: Soft<Bool>?     // true on the frame the chest order changed
     let rerouting: Soft<Bool>?     // true for a moment after he left the route and a new one was planned
+    let nochest: Soft<Bool>?       // with rerouting: he got to the spot and no chest opened (word becomes NO CHEST)
     let nearby: Soft<Bool>?        // the next stop is a chest he's right next to, slotted in ahead of the route
     let style: String?        // old snapshots send this; there is one arrow now, so it is ignored
     let mpu: Double?          // metres per map unit
@@ -74,6 +75,7 @@ final class Hud {
     var angle = 0.0, pinAngle = 0.0, px = 0.0, py = 0.0
     var chest = -1, opened = -1, kind = ""
     var popAt = -1e9, slideAt = -1e9, rerouteAt = -1e9
+    var rerouteWord = "REROUTING"
     var wasRerouting = false               // the snapshot before this one had `rerouting`; the moment starts on the rising edge
     var shownMeters = -1.0                 // the distance on the card: eased towards each fix, held while tracking is lost
     var snapMeters = true                  // jump straight to the next fix (new chest, new target or a re-plan)
@@ -95,7 +97,10 @@ final class Hud {
         }
         if s.replanned?.value == true { snapMeters = true }
         let rerouting = s.rerouting?.value == true
-        if rerouting && !wasRerouting { rerouteAt = now; snapMeters = true; legStart = 0 }
+        if rerouting && !wasRerouting {
+            rerouteAt = now; snapMeters = true; legStart = 0
+            rerouteWord = s.nochest?.value == true ? "NO CHEST" : "REROUTING"
+        }
         wasRerouting = rerouting
         if live, let target = s.target, target.count == 2 {
             if aim.count == 2 && hypot(target[0] - aim[0], target[1] - aim[1]) > 1 { snapMeters = true; legStart = 0 }
@@ -429,7 +434,7 @@ final class Hud {
             text(ctx, "CHEST OPENED!", display, 27, x: 550, y: 126, color: goldHi, outline: 2, shear: 0.12)
         } else if rerouting {                       // one word, as big as the plate allows, with three dots counting up
             ctx.saveGState()                        // slides in at full strength: no fade, so every frame of it is crisp
-            let w = text(ctx, "REROUTING", display, 34, x: 548 + enter, y: 125.5, color: white, outline: 2.4, shear: 0.12)
+            let w = text(ctx, rerouteWord, display, 34, x: 548 + enter, y: 125.5, color: white, outline: 2.4, shear: 0.12)
             for i in 0..<3 {                        // always three, one lit at a time, so any single frame looks finished
                 let lit = Int(re / 0.2) % 3 == i
                 let c = CGPoint(x: 548 + enter + w + 8 + CGFloat(i) * 10.5, y: 121.8)
