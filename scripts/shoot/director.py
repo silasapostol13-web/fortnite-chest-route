@@ -13,9 +13,10 @@ def alive(pid):
 def read(name):
     try: return open(os.path.join(STATE, name)).read().strip()
     except OSError: return None
+rec_overlay = 0
 rec, rec_out, in_match, quiet, low, log, pos, overlay_up = None, None, False, 0, 0, None, 0, None
 def start_rec():
-    global rec, rec_out
+    global rec, rec_out, rec_overlay
     take = read("take")
     rec_out = f"{take}-m{datetime.now():%H%M%S}"
     hud = subprocess.run(["pgrep", "-f", "out/steering/window-hud"], capture_output=True, text=True).stdout.split()
@@ -23,7 +24,26 @@ def start_rec():
                            + (["--hud-pid", hud[0]] if hud else []), stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=open(rec_out + "-record.log", "w"))
     open(os.path.join(STATE, "record.pid"), "w").write(str(rec.pid))
+    rec_overlay = int(read("overlay.pid") or 0)
     say(f"REC START {os.path.basename(rec_out)}.mov")
+def restart_overlay():
+    """Fresh overlay for the next match: new route, metrics written per match, and a new take name."""
+    pid = int(read("overlay.pid") or 0)
+    if alive(pid):
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(30):
+            if not alive(pid): break
+            time.sleep(.5)
+    subprocess.run(["pkill", "-f", "out/steering/window-hud"])
+    take = os.path.expanduser(f"~/Brand/library/raw/{datetime.now():%Y-%m-%d}-fortnite-live/take-{datetime.now():%H%M%S}")
+    open(os.path.join(STATE, "take"), "w").write(take)
+    extra = os.environ.get("OVERLAY_ARGS", "").split()
+    proc = subprocess.Popen([f"{REPO}/.venv/bin/python", f"{REPO}/scripts/steering/live.py", "--remote-play", "--hud",
+                             "--headless", "--metrics", take + "-overlay.json"] + extra, cwd=REPO,
+                            stdin=subprocess.DEVNULL, stdout=open(take + "-overlay.log", "w"), stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    open(os.path.join(STATE, "overlay.pid"), "w").write(str(proc.pid))
+    say(f"OVERLAY RESTARTED {os.path.basename(take)}")
 def stop_rec(why):
     global rec
     if rec and rec.poll() is None:
@@ -44,7 +64,12 @@ while True:
     if not take: continue
     if log != take + "-overlay.log":
         log, pos = take + "-overlay.log", 0
-    up = alive(int(read("overlay.pid") or 0))
+    pid_now = int(read("overlay.pid") or 0)
+    up = alive(pid_now)
+    if up and rec and pid_now != rec_overlay:
+        # the recorder captures the HUD *process* it was started with; a new overlay = a new HUD, so restart it
+        time.sleep(8)
+        stop_rec("overlay restarted"); start_rec()
     if up != overlay_up:
         overlay_up = up
         say("OVERLAY UP" if up else "OVERLAY DOWN")
@@ -76,3 +101,4 @@ while True:
                 in_match = False
                 say("MATCH END " + line[7:])
                 stop_rec("lobby")
+                restart_overlay()
