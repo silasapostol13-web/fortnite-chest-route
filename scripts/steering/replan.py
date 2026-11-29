@@ -77,7 +77,7 @@ class Planner:
     """Computes the best chest order from a position. Pure and synchronous."""
 
     def __init__(self, terrain, budget=120.0, pool=45, reach=75.0, iters=30,
-                 switch_seconds=4.0, spots=None, weighted=True, weight_power=1.0):
+                 switch_seconds=4.0, spots=None, weighted=True, weight_power=1.0, skip_kinds=()):
         self.xy, self.kinds = spots if spots is not None else load_spots()
         self.weighted = weighted
         # expected chests per spot (spawn chance by kind); all 1 = the old objective. weight_power < 1 softens it
@@ -87,6 +87,11 @@ class Planner:
         self.graph = terrain.graph
         self.cells = [cell_of(x, y) for x, y in self.xy]
         self.T = chest_matrix(terrain, self.xy)
+        if skip_kinds:      # e.g. buried: drop them after the (cached) matrix so the cache key stays the same
+            keep = np.array([k not in skip_kinds for k in self.kinds])
+            self.xy, self.kinds = self.xy[keep], [k for k, ok in zip(self.kinds, keep) if ok]
+            self.prize, self.T = self.prize[keep], self.T[np.ix_(keep, keep)]
+            self.cells = [c for c, ok in zip(self.cells, keep) if ok]
         self.budget, self.pool, self.reach, self.iters = budget, pool, reach, iters
         self.switch_seconds = switch_seconds
         self.stop = params.CHEST_STOP_S

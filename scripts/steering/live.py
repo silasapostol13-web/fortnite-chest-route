@@ -70,6 +70,15 @@ class WindowInput:
         else:
             return False, None
         frame = np.frombuffer(raw, dtype=np.uint8).reshape(self.height, self.width, 4)
+        if self.crop and not self.configured_crop and self.height * 16 != self.width * 9:
+            # Re-check the bars every ~3 s; switch only when two checks agree on a new crop.
+            self.reads = getattr(self, "reads", 0) + 1
+            if self.reads % 90 == 0:
+                fresh = gameplay_rectangle(frame)
+                if fresh != self.crop and fresh == getattr(self, "pending_crop", None):
+                    self.crop = fresh
+                    print(f"Gameplay crop changed to {fresh[0]}:{fresh[1]}:{fresh[2]}:{fresh[3]}.", file=sys.stderr, flush=True)
+                self.pending_crop = fresh
         if self.crop:
             w, h, x, y = self.crop
             frame = frame[y:y + h, x:x + w]
@@ -104,10 +113,29 @@ def gameplay_rectangle(frame):
     height, width = frame.shape[:2]
     if height * 16 > width * 9:
         game_height = width * 9 // 16
+        # Prefer the picture itself: the longest run of rows that aren't black bars, if it's about 16:9 tall
+        # (2026-11-29: a one-frame guess put the crop 45 px low and the compass was never read).
+        dark_rows = (frame[:, :, :3].max(axis=2) < 16).mean(axis=1) > .95
+        best, start = (0, 0), None
+        for row in range(height + 1):
+            if row < height and not dark_rows[row]:
+                start = row if start is None else start
+            elif start is not None:
+                best, start = max(best, (row - start, start)), None
+        if abs(best[0] - game_height) <= game_height * .03:
+            return width, game_height, 0, min(height - game_height, max(0, best[1] + (best[0] - game_height) // 2))
         extra = height - game_height
         dark_top = np.mean(frame[:8, :, :3].max(axis=2) < 16) > .95
         dark_bottom = np.mean(frame[-8:, :, :3].max(axis=2) < 16) > .95
         y = extra // 2 if dark_top and dark_bottom else 0 if dark_bottom else extra
+        if dark_bottom and not dark_top:
+            # Windowed Remote Play (2026-11-29): a grey title bar on top AND a black band below the picture. Taking
+            # y=0 put the compass box on the title bar (heading never read, HUD never showed). Measure the band.
+            dark_rows = (frame[:, :, :3].max(axis=2) < 16).mean(axis=1) > .95
+            band = 0
+            while band < extra and dark_rows[height - 1 - band]:
+                band += 1
+            y = extra - band
         return width, game_height, 0, y
     game_width = height * 16 // 9
     return game_width, height, (width - game_width) // 2, 0
@@ -234,6 +262,10 @@ def locate(frame, atlas, prior):
         position, score = match(atlas[y0:min(height, y + 185), x0:min(width, x + 185)], x0, y0)
         if score >= .75:
             return position, score
+        # Lantern Landing (2026-11-29): the match lands in the right place but scores .37-.58, so the arrow hid for
+        # minutes. A weaker match that sits right where he just was (he can't move 25 m in one 0.4 s tick) counts.
+        if score >= .50 and dist(position, prior) * params.METERS_PER_PX <= 25:
+            return position, max(score, .70)
     return far_jump_check(match(atlas, 0, 0), prior)
 
 
@@ -383,9 +415,12 @@ class LiveRoute:
     need digging, so walking over one proves nothing). Back restores the
     last spot dealt with and keeps it first until it is dealt with again."""
 
-    def __init__(self, terrain, budget, pass_meters=6.0, pass_seconds=1.5, mode="frozen", off_meters=25.0):
+    def __init__(self, terrain, budget, pass_meters=6.0, pass_seconds=1.5, mode="frozen", off_meters=25.0,
+                 with_buried=False):
         from replan import LivePlanner, Planner
-        self.planner = Planner(terrain, budget=budget)
+        # Real chests only (2026-11-29 live match 1: buried X spots made him 'reach' ~20 empty spots in 2 min; he
+        # can't see whether one is there, so the route flailed). --with-buried brings them back.
+        self.planner = Planner(terrain, budget=budget, skip_kinds=() if with_buried else ("buried",))
         if mode == "frozen":   # most chests in the next ``budget`` s, planned once and followed (frozen.py)
             from frozen import FrozenPlanner
             from tour import TourWorker
@@ -548,7 +583,8 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
             raise SystemExit(f"Chest must be between 1 and {len(chests)}")
         route = FixedRoute(chests, film.get("types") or ["chest"] * len(chests), args.chest, args.opened)
     else:
-        route = LiveRoute(terrain, args.budget, mode=args.route, off_meters=args.off_route_meters)
+        route = LiveRoute(terrain, args.budget, mode=args.route, off_meters=args.off_route_meters,
+                          with_buried=args.with_buried)
 
     marks = sorted((float(t), result) for t, result in args.mark)
     if window_helper is not None:
@@ -845,6 +881,7 @@ def main():
     parser.add_argument("--budget", type=float, default=120,
                         help="Live route: plan the most chests reachable in this many seconds")
     parser.add_argument("--chest", type=int, default=19, help="Film route: first active chest number")
+    parser.add_argument("--with-buried", action="store_true", help="Route buried X spots too (off since 2026-11-29)")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--hud", action="store_true", help="Draw a nonactivating, click-through HUD on the selected window")
     parser.add_argument("--record", type=Path)
