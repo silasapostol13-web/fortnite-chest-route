@@ -48,18 +48,30 @@ let recorder = Recorder()
 
 Task {
     do {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let target: SCWindow? = windowID.flatMap { id in content.windows.first { $0.windowID == id } } ?? content.windows
-            .filter {
-                let owner = $0.owningApplication?.applicationName.lowercased() ?? ""
-                let bundle = $0.owningApplication?.bundleIdentifier.lowercased() ?? ""
-                return owner.contains("remote play") || bundle.contains("remoteplay")
-            }
-            .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
-        guard let target else { say("No PS Remote Play window on screen. Open Remote Play first."); exit(1) }
+        // Remote Play may be on another Space while he types to Claude: wait for it instead of quitting (2026-11-29).
+        var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        func find() -> SCWindow? {
+            windowID.flatMap { id in content.windows.first { $0.windowID == id } } ?? content.windows
+                .filter {
+                    let owner = $0.owningApplication?.applicationName.lowercased() ?? ""
+                    let bundle = $0.owningApplication?.bundleIdentifier.lowercased() ?? ""
+                    return (owner.contains("remote play") || bundle.contains("remoteplay")) && $0.frame.width > 600
+                }
+                .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        }
+        var waited = false
+        while find() == nil {
+            if !waited { say("Waiting for the PS Remote Play window to be on screen..."); waited = true }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        }
+        guard let target = find() else { exit(1) }
+        if waited { say("Remote Play is on screen; recording.") }
         // The HUD panel is hidden until the overlay locks on (e.g. pre-game island), and a window filter is fixed at
         // start, so capture by APPLICATION: windows the HUD shows later are recorded too.
-        let hudApps = content.applications.filter { $0.applicationName.contains("window-hud")
+        // Apps with no on-screen window (the HUD while hidden in the lobby) are missing from the on-screen list.
+        let everything = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let hudApps = everything.applications.filter { $0.applicationName.contains("window-hud")
             || $0.bundleIdentifier.contains("window-hud") || $0.processID == hudPID }
         let hud = content.windows.filter { ($0.owningApplication?.applicationName ?? "").contains("window-hud") }
         if hudApps.isEmpty { say("Note: no HUD app found; recording the game only.") }

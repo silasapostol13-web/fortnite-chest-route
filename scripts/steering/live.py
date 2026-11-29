@@ -599,6 +599,7 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
     next_xp = last_xp = float("-inf")
     confirmed = 0
     next_hud_update = float("-inf")
+    next_status, status_from = 0.0, 0
     started = monotonic()
     try:
         while not feed.stop.is_set():
@@ -762,6 +763,26 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
                                    "path_points": path_points, "heading_age_ms": round((now - last_yaw) * 1000, 2),
                                    "position_age_ms": round((now - last_pos) * 1000, 2)})
                 rows.append(sample)
+                # One cheap line every 10 s so a watcher can read lag live from the log (metrics JSON is end-only).
+                if media_time >= next_status:
+                    next_status = media_time + 10
+                    recent = [r for r in rows[status_from:]]
+                    status_from = len(rows)
+                    if recent:
+                        def p(name, q):
+                            values = sorted(r[name] for r in recent if name in r)
+                            return round(values[min(len(values) - 1, int(q * len(values)))], 1) if values else None
+                        span = max(recent[-1]["t"] - recent[0]["t"], 1e-6)
+                        print("STATUS " + json.dumps({
+                            "t": round(media_time, 1), "fps": round(len(recent) / span, 1),
+                            "tracked": round(sum(r["tracked"] for r in recent) / len(recent), 2),
+                            "head_hz": round(sum(r["heading_update"] for r in recent) / span, 1),
+                            "pos_hz": round(sum(r["position_update"] for r in recent) / span, 1),
+                            "loop50": p("loop_ms", .5), "loop95": p("loop_ms", .95),
+                            "ocr95": p("ocr_ms", .95), "loc95": p("loc_ms", .95),
+                            "age50": p("frame_age_ms", .5), "age95": p("frame_age_ms", .95),
+                            "hage95": p("heading_age_ms", .95), "page95": p("position_age_ms", .95),
+                            "chest": recent[-1]["chest"], "xp": confirmed}), flush=True)
             if encoder:
                 desired = int(media_time * args.record_fps) + 1
                 while frames_written < desired:
