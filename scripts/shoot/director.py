@@ -60,6 +60,8 @@ while True:
         stop_rec(f"disk low {free:.1f} GB free")
     if rec and rec.poll() is not None:
         say(f"REC DIED: {open(rec_out + '-record.log').read()[-300:]!r}"); rec = None
+        if in_match and free >= MIN_FREE_GB:   # macOS can stop a capture mid-game ("stopped by the system"): go again
+            start_rec()
     take = read("take")
     if not take: continue
     if log != take + "-overlay.log":
