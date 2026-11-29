@@ -673,7 +673,7 @@ def run(args, ocr_binary, window_helper=None, hud_path=None, render_binary=None)
             ocr_ms = loc_ms = None
             if media_time >= next_head:
                 head_tried = True
-                next_head = media_time + .10
+                next_head = media_time + .07        # ~14 Hz (was .10); OCR ~25-45 ms live
                 tick = monotonic()
                 value = heading(frame, process)
                 ocr_ms = (monotonic() - tick) * 1000

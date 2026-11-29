@@ -304,8 +304,10 @@ final class Hud {
         if !primed || abs(me[0] - px) + abs(me[1] - py) > 60 {
             angle = turn; pinAngle = pinTarget; px = me[0]; py = me[1]; primed = true
         } else if live {
-            angle += wrap(turn - angle) * (1 - exp(-dt / 0.10))
-            pinAngle += wrap(pinTarget - pinAngle) * (1 - exp(-dt / 0.10))
+            // tau .10 -> .045 (2026-11-29 live: "a little slow and kind of laggy"; heading between reads is off by
+            // median 0 / p90 3 deg, so the easing, not the reads, was most of the felt lag)
+            angle += wrap(turn - angle) * (1 - exp(-dt / 0.045))
+            pinAngle += wrap(pinTarget - pinAngle) * (1 - exp(-dt / 0.045))
             let k = 1 - exp(-dt / 0.22)
             px += (me[0] - px) * k
             py += (me[1] - py) * k
