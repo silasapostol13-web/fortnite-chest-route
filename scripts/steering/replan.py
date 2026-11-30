@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import os
 from math import dist
 from pathlib import Path
 import sys
@@ -43,16 +44,27 @@ CACHE_DIR = ROOT / "data" / "cache"
 SPOT_TYPES = ("regular", "guaranteed", "guaranteed_rare", "buried")
 
 
+def vault_ids(rows, radius_pct=0.5):
+    """Vault chests: each POI's 4 guaranteed-rare chests sit in one locked room that needs a key (Silas, live
+    2026-11-29: the Windmill Village route sent him into its vault). A rare chest with 2+ other rare chests within
+    radius_pct of the map is a vault chest; a lone rare chest (Lil' Uzi CH0352) stays. VAULTS=1 keeps them."""
+    rare = [(r["id"], float(r["x_percent"]), float(r["y_percent"])) for r in rows if r["type"] == "guaranteed_rare"]
+    return {i for i, x, y in rare
+            if sum(1 for j, u, v in rare if j != i and dist((u, v), (x, y)) < radius_pct) >= 2}
+
+
 def load_spots(types=SPOT_TYPES):
     """Every chest spot of the given types: (xy, kinds). Buried chests are included because the film
     route is mostly buried treasure; ``planner_source.load_spawns`` keeps only regular and guaranteed."""
     width, height = planner_source.MAP_SIZE
     by_position = {}
     with (planner_source.PLANNER_DIR / "chest_spawns.csv").open(newline="", encoding="utf-8") as file:
-        for row in csv.DictReader(file):
-            if row["type"] in types:
-                xy = float(row["x_percent"]) * width / 100, float(row["y_percent"]) * height / 100
-                by_position.setdefault(xy, row["type"])
+        rows = list(csv.DictReader(file))
+    vault = set() if os.environ.get("VAULTS") == "1" else vault_ids(rows)
+    for row in rows:
+        if row["type"] in types and row["id"] not in vault:
+            xy = float(row["x_percent"]) * width / 100, float(row["y_percent"]) * height / 100
+            by_position.setdefault(xy, row["type"])
     return np.array(list(by_position), dtype=float), list(by_position.values())
 
 
