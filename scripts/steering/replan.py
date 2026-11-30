@@ -53,6 +53,21 @@ def vault_ids(rows, radius_pct=0.5):
             if sum(1 for j, u, v in rare if j != i and dist((u, v), (x, y)) < radius_pct) >= 2}
 
 
+def spawn_chances(xy, kinds):
+    """Per-chest spawn chance from the game files (sequelarifn.com.br/dados/mapa-objetos, 43.11, saved 2026-11-29 as
+    planner/chest_spawn_chance.csv): regular 0.56-0.84, buried 0.05-0.80, guaranteed 1.0. Falls back to params.SPAWN_P
+    by kind for any spot not in the file. SPAWN_CHANCE=0 = the old flat chance by kind."""
+    flat = [params.SPAWN_P.get(k, params.RANDOM_SPAWN_P) for k in kinds]
+    path = planner_source.PLANNER_DIR / "chest_spawn_chance.csv"
+    if os.environ.get("SPAWN_CHANCE") == "0" or not path.exists():
+        return np.array(flat)
+    width, height = planner_source.MAP_SIZE
+    with path.open(newline="", encoding="utf-8") as file:
+        known = {(round(float(r["x_percent"]) * width / 100, 2), round(float(r["y_percent"]) * height / 100, 2)):
+                 float(r["spawn_p"]) for r in csv.DictReader(file) if r["spawn_p"] not in ("", "None")}
+    return np.array([known.get((round(x, 2), round(y, 2)), f) for (x, y), f in zip(xy.tolist(), flat)])
+
+
 def load_spots(types=SPOT_TYPES):
     """Every chest spot of the given types: (xy, kinds). Buried chests are included because the film
     route is mostly buried treasure; ``planner_source.load_spawns`` keeps only regular and guaranteed."""
@@ -94,8 +109,7 @@ class Planner:
         self.weighted = weighted
         # expected chests per spot (spawn chance by kind); all 1 = the old objective. weight_power < 1 softens it
         # (p ** power: 0 = count every spot, 1 = pure expected chests).
-        self.prize = np.array([params.SPAWN_P.get(k, params.RANDOM_SPAWN_P) ** weight_power if weighted else 1.0
-                               for k in self.kinds])
+        self.prize = spawn_chances(self.xy, self.kinds) ** weight_power if weighted else np.ones(len(self.kinds))
         self.graph = terrain.graph
         self.cells = [cell_of(x, y) for x, y in self.xy]
         self.T = chest_matrix(terrain, self.xy)
