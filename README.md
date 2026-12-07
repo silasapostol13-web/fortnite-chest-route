@@ -1,8 +1,8 @@
 # Fortnite chest route
 
-Where to drop on Crossbones Isle, and which path opens the most chests before the storm.
-A personal side project built on top of Silas's ITSC 2214 Project 2. **Not coursework**: nothing
-here goes back into the class.
+I wanted to know where to drop on Crossbones Isle, and which path opens the most chests before
+the storm. So I built it on top of my own graph project from Data Structures (ITSC 2214, Project 2).
+It's a side project, **not coursework**: nothing here goes back into the class.
 
 ## Who wrote what
 
