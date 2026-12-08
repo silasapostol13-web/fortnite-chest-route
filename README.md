@@ -1,24 +1,44 @@
 # Fortnite chest route
 
-I wanted to know where to drop on Crossbones Isle, and which path opens the most chests before
-the storm. So I built it on top of my own graph project from Data Structures (ITSC 2214, Project 2).
-It's a side project, **not coursework**: nothing here goes back into the class.
+**Video:** [the overlay running in a real match](https://youtube.com/shorts/biYvF3ikXlw)
 
-## Who wrote what
+There's a 1 in 137,500 chance of getting the pirate token from a Fortnite chest. So I wanted to know
+where to drop on Crossbones Isle and which chests to hit before the storm, and I built it on top of my
+graph project from Data Structures (ITSC 2214, Project 2). It's a side project I did after turning
+that in; none of this goes back into the class.
 
-**Silas (the class project, in `class/`, untouched):** the `Graph` class (adjacency list), BFS,
-DFS and Dijkstra in `class/main.py`, plus the class tests and writeup. It's the copy as submitted
-on 2026-11-23 (first commit). AI set up the data files and the map drawing for that version, as the
-writeup says.
+## Who did what
 
-**Claude (everything outside `class/`):** the walk grid, the route solvers, the landing finder,
-the tests, the animation and the research notes.
+**My class project (`class/`, untouched).** The `Graph` class (an adjacency list), BFS, DFS and
+Dijkstra in `class/main.py`, plus the class tests and writeup, exactly as I turned it in on Nov 23.
+I worked through it with AI as a tutor. AI also gave me reference code for Dijkstra, set up the chest
+data and the map drawing, and helped me debug. The writeup in that folder says what was mine.
 
-His code is still doing real work here:
-- the whole map becomes a grid of ~8.5 m squares stored in **his `Graph` class**,
-- every chest-to-chest travel time comes from **his Dijkstra** (a copy that stops after 60 s and
-  finds every chest in reach, in `route/travel.py`),
-- every leg of the drawn route is walked by **his own `Graph.dijkstra(start, end)`**, unchanged.
+**Everything outside `class/` was written by AI while I directed it.** Claude Code wrote most of it.
+Codex wrote the first version of the drop planner page and the first overlay prototype (Nov 24-25).
+That covers the walk grid, the route solvers, the landing finder, the planner, the live overlay, the
+tests and the research notes.
+
+**What I did:** picked the goal (open as many chests as possible, since every chest is a shot at the
+token), decided it had to run live over the game instead of being a page you check before the match,
+and played it. I ran the overlay in real matches over PS Remote Play on Nov 28-29, and the fixes from
+those nights came from things that went wrong in a match:
+- The Windmill route sent me into its vault, a locked room that needs a key. Vault chests are out now.
+- It said a chest was opened before I opened it. Now a chest only counts when the game shows its
+  +XP popup.
+- It kept sending me to buried-chest spots that were empty, so the route only uses real chests.
+- It lost track of me near Cursed Cavern. The tracking fix was checked on a replay of that match
+  before I went back in.
+
+Where my class code runs:
+- the whole map becomes a grid of ~8.5 m squares stored in my `Graph` class,
+- every chest-to-chest travel time comes from the Dijkstra in my class project (a copy that stops
+  after 60 s and finds every chest in reach, in `route/travel.py`),
+- every leg of the drawn route is walked by `Graph.dijkstra(start, end)` from `class/main.py`, unchanged.
+
+The live overlay (the thing in the video) is in `scripts/steering/`: it reads the minimap and compass
+off the Remote Play window, plans a route from wherever I am, and draws an arrow over the game.
+`scripts/steering/README.md` has how it works and the numbers from testing it.
 
 ## The problem, in plain words
 
@@ -89,7 +109,7 @@ curl -L -o data/crossbones-isle-43.00.webp https://fortnitepirateshoptoken.org/s
 
 ## Tests (40)
 
-Silas's 7 class checks still pass; his Dijkstra and the "within 60 s" copy agree; the real travel
+The 7 checks from my class project still pass; the class Dijkstra and the "within 60 s" copy agree; the real travel
 table is symmetric, never faster than a straight-line sprint, and detours around water; a
 hand-checked route on a line; the exact solver matches brute force; the heuristic matches the exact
 solver on 20 random maps and 5 real-map spots that once fooled it; routes never go over time; bus
@@ -121,13 +141,13 @@ full solver.
 An average drop gets 24 (the mean over all 860 spots). 31 chest spots is about 21 real chests,
 which puts the token at about 1 in 6,600 games. The route raises your odds; it doesn't promise a token.
 
-**How sure** (`python -m route.scan --robust`): I re-scored with travel 20% faster or slower (which
+**How sure** (`python -m route.scan --robust`): re-scored with travel 20% faster or slower (which
 covers the map-scale guess and the missing building slowdown) and with 1.5, 2 or 3 s per chest.
 **Fortunes Fort was never beaten in any of the 9 cases.** Rubber Resort tied it in 5 and fell behind
 in 4; with 3 s per chest, The Rocky ties it in 2 of 3 cases. Honest claim: Fortunes Fort is the best spot or
-tied for it under every guess we tested. Rubber Resort is a strong second choice when the Fort is contested.
+tied for it under every guess tested. Rubber Resort is a strong second choice when the Fort is contested.
 
-**Calibration:** after he plays the route, put his times in a CSV (`chest,real_time`, with chest
+**Calibration:** after playing the route, put your times in a CSV (`chest,real_time`, with chest
 numbers from the route card and times like `0:43` since landing) and run
 `python -m route.scan --calibrate splits.csv`. It fits "real travel = k × model" plus seconds per
 chest and prints the new numbers for `params.py`.
@@ -193,10 +213,8 @@ farther from the drawn bus line and **Hot Drop** favors nearer landings.
 Both keep at least 85% of the top modeled loot score among reachable candidates
 and can be combined with Reliable Loot. Distance is a proxy for competition.
 
-The planner temporarily uses the fixed northeast recording scenario for any
-bus line. At every step it uses Dijkstra distance to choose the closest
-unvisited spot from the full mapped chest list. In the current snapshot,
-this naturally clears all 19 island spots before crossing. Check that your match's bus can reach the island. After filming, set
-`pinNortheastForRecording` to `false` in `planner/planner.js` to restore
-automatic landing selection. The fixed scenario then remains available at
-`#northeast`.
+Right now this planner page is still set to one fixed route, set up on Nov 24 for a recording: land on
+the northeast island, then go to the closest chest by Dijkstra distance at every step (it clears all 19
+island spots before crossing). That only affects this page. The live overlay in the video plans from
+wherever I am. To get automatic landings back, set `pinNortheastForRecording` to `false` in
+`planner/planner.js`; the fixed route stays available at `#northeast`.
